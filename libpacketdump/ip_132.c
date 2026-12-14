@@ -201,7 +201,7 @@ DLLEXPORT void decode(int link_type UNUSED, const char *packet, unsigned len)
     struct sctp_chunk_hdr *chunk;
     int chunk_num = 1;
     int vlen = 0;
-    uint16_t chunklen = 0;
+    uint32_t chunklen = 0;
 
     if (len < (signed)sizeof(struct sctp_common_hdr)) {
         printf(" SCTP: packet too short!\n");
@@ -252,6 +252,11 @@ DLLEXPORT void decode(int link_type UNUSED, const char *packet, unsigned len)
         case 0: /* DATA */
         {
             struct sctp_data *data = (struct sctp_data *)(chunk + 1);
+            if (chunklen < sizeof(struct sctp_chunk_hdr) +
+                    sizeof(struct sctp_data)) {
+                printf(" SCTP: [Truncated]\n\n");
+                break;
+            }
 
             printf(" SCTP: TSN %u Stream ID %hu Stream Seqno %hu "
                    "Payload ID %u\n",
@@ -283,22 +288,47 @@ DLLEXPORT void decode(int link_type UNUSED, const char *packet, unsigned len)
         } break;
         case 3: /* SACK */
         {
-            struct sctp_sack *sack = (struct sctp_sack *)(chunk + 1);
+            struct sctp_sack *sack;
             int i;
+            uint32_t avail;
 
+            if (chunklen < sizeof(struct sctp_chunk_hdr) +
+                    sizeof(struct sctp_sack)) {
+                printf(" SCTP: Ack [truncated]\n");
+                break;
+            }
+            avail = chunklen - sizeof(struct sctp_chunk_hdr) -
+                    sizeof(struct sctp_sack);
+
+            sack = (struct sctp_sack *)(chunk + 1);
             printf(" SCTP: Ack %u Wnd %u\n", ntohl(sack->tsn_ack),
                    ntohl(sack->a_wnd));
 
             for (i = 0; i < ntohs(sack->num_gap_blocks); i++) {
                 uint16_t *p = (uint16_t *)(sack + 1);
+
+                if (avail < sizeof(uint16_t) * 2) {
+                    printf(" SCTP: Gap ACK [truncated]\n");
+                    break;
+                }
                 p += i * 2;
+                avail -= (sizeof(uint16_t) * 2);
 
                 printf(" SCTP: Gap ACK Start %hu End %hu\n", ntohs(*p),
                        ntohs(*(p + 1)));
             }
+            if (avail < sizeof(uint32_t)) {
+                break;
+            }
             for (i = 0; i < ntohs(sack->num_dup_tsns); i++) {
                 uint32_t *p = (uint32_t *)(sack + 1);
+                if (avail < sizeof(uint32_t)) {
+                    printf(" SCTP: Duplicate TSN [truncated]\n");
+                    break;
+                }
+
                 p += ntohs(sack->num_gap_blocks) + i;
+                avail -= (sizeof(uint16_t) * 2);
 
                 printf(" SCTP: Duplicate TSN %u\n", ntohl(*p));
             }
