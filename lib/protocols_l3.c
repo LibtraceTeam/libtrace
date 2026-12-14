@@ -175,8 +175,15 @@ void *trace_get_payload_from_ip6(libtrace_ip6_t *ipptr, uint8_t *prot,
                 return NULL;
             }
 
-            /* Length does not include the first 8 bytes */
-            len = ((libtrace_ip6_ext_t *)payload)->len * 8;
+            /* Length does not include the first 8 bytes. The
+             * Authentication Header is the odd one out: its length
+             * field is expressed in 4-byte units, minus 2 (RFC 4302,
+             * section 2) */
+            if (nxt == TRACE_IPPROTO_AH) {
+                len = ((libtrace_ip6_ext_t *)payload)->len * 4;
+            } else {
+                len = ((libtrace_ip6_ext_t *)payload)->len * 8;
+            }
             len += 8;
 
             if (remaining) {
@@ -801,8 +808,15 @@ DLLEXPORT uint16_t trace_get_fragment_offset(const libtrace_packet_t *packet,
                     return 0;
                 }
 
-                /* Length does not include the first 8 bytes */
-                len = ((libtrace_ip6_ext_t *)payload)->len * 8;
+                /* Length does not include the first 8 bytes. The
+                 * Authentication Header is the odd one out: its length
+                 * field is expressed in 4-byte units, minus 2 (RFC 4302,
+                 * section 2) */
+                if (nxt == TRACE_IPPROTO_AH) {
+                    len = ((libtrace_ip6_ext_t *)payload)->len * 4;
+                } else {
+                    len = ((libtrace_ip6_ext_t *)payload)->len * 8;
+                }
                 len += 8;
 
                 if (remaining < len) {
