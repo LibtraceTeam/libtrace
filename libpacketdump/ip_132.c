@@ -328,7 +328,7 @@ DLLEXPORT void decode(int link_type UNUSED, const char *packet, unsigned len)
                 }
 
                 p += ntohs(sack->num_gap_blocks) + i;
-                avail -= (sizeof(uint16_t) * 2);
+                avail -= (sizeof(uint32_t));
 
                 printf(" SCTP: Duplicate TSN %u\n", ntohl(*p));
             }
