@@ -1313,8 +1313,15 @@ libtrace_meta_t *erf_get_all_meta(libtrace_packet_t *packet)
     if ((hdr->type & 127) != ERF_META_TYPE) {
         return NULL;
     }
+    if (ptr == NULL || (char *)ptr < (char *)packet->buffer) {
+        return NULL;
+    }
+
     /* set remaining to size of packet minus header length */
-    remaining = ntohs(hdr->rlen) - 24;
+    if (ntohs(hdr->rlen) < (size_t)((char *)ptr - (char *)packet->buffer)) {
+        return NULL;
+    }
+    remaining = ntohs(hdr->rlen) - ((char *)ptr - (char *)packet->buffer);
 
     /* setup structure to hold the result */
     libtrace_meta_t *result = malloc(sizeof(libtrace_meta_t));
@@ -1322,9 +1329,24 @@ libtrace_meta_t *erf_get_all_meta(libtrace_packet_t *packet)
 
     while (remaining > sizeof(dag_sec_t)) {
         uint16_t sectype;
+        uint32_t padded;
+        libtrace_meta_datatype_t dtype;
         /* Get the current section/option header */
         sec = (dag_sec_t *)ptr;
         sectype = ntohs(sec->type);
+        padded = ((uint32_t)ntohs(sec->len) + 3) & ~3u;
+
+        if (padded > remaining - sizeof(dag_sec_t)) {
+            break;
+        }
+        dtype = erf_get_datatype(sectype);
+
+        if ((dtype == TRACE_META_UINT32 &&
+                ntohs(sec->len) != sizeof(uint32_t)) ||
+                (dtype == TRACE_META_UINT64 &&
+                 ntohs(sec->len) != sizeof(uint64_t))) {
+            dtype = TRACE_META_UNKNOWN;
+        }
 
         if (sectype == ERF_PROV_SECTION_CAPTURE ||
             sectype == ERF_PROV_SECTION_HOST ||
@@ -1348,8 +1370,7 @@ libtrace_meta_t *erf_get_all_meta(libtrace_packet_t *packet)
                 erf_get_option_name(ntohs(sec->type));
 
             result->items[result->num - 1].len = ntohs(sec->len);
-            result->items[result->num - 1].datatype =
-                erf_get_datatype(ntohs(sec->type));
+            result->items[result->num - 1].datatype = dtype;
 
             /* If the datatype is a string allow for a null terminator */
             if (result->items[result->num - 1].datatype == TRACE_META_STRING) {
@@ -1365,14 +1386,12 @@ libtrace_meta_t *erf_get_all_meta(libtrace_packet_t *packet)
                     calloc(1, ntohs(sec->len));
                 /* depending on the datatype we need to ensure the data is
                  * in host byte ordering */
-                if (result->items[result->num - 1].datatype ==
-                    TRACE_META_UINT32) {
+                if (dtype == TRACE_META_UINT32) {
                     uint32_t t = *(uint32_t *)(ptr + sizeof(struct dag_opthdr));
                     t = ntohl(t);
                     memcpy(result->items[result->num - 1].data, &t,
                            sizeof(uint32_t));
-                } else if (result->items[result->num - 1].datatype ==
-                           TRACE_META_UINT64) {
+                } else if (dtype == TRACE_META_UINT64) {
                     uint64_t t = *(uint64_t *)(ptr + sizeof(struct dag_opthdr));
                     t = bswap_be_to_host64(t);
                     memcpy(result->items[result->num - 1].data, &t,
@@ -1385,14 +1404,12 @@ libtrace_meta_t *erf_get_all_meta(libtrace_packet_t *packet)
         }
 
         /* Update remaining and ptr. Also account for any padding */
-        if ((ntohs(sec->len) % 4) != 0) {
-            tmp = ntohs(sec->len) + (4 - (ntohs(sec->len) % 4)) +
-                  sizeof(dag_sec_t);
-        } else {
-            tmp = ntohs(sec->len) + sizeof(dag_sec_t);
-        }
+        tmp = padded + sizeof(dag_sec_t);
         remaining -= tmp;
         ptr += tmp;
+        if (remaining < sizeof(dag_sec_t)) {
+            break;
+        }
     }
 
     /* If the result num > 0 matches were found */

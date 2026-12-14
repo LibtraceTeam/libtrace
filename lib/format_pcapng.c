@@ -2297,10 +2297,11 @@ libtrace_meta_t *pcapng_get_all_meta(libtrace_packet_t *packet)
     struct pcapng_peeker *hdr;
     uint32_t remaining;
     void *ptr;
-    uint32_t blocktype;
+    uint32_t blocktype, padded;
     uint16_t optcode;
     uint16_t len;
-    uint16_t tmp;
+    uint32_t tmp;
+    libtrace_meta_datatype_t dtype;
 
     if (packet == NULL) {
         fprintf(stderr, "NULL packet passed into pcapng_get_all_meta()\n");
@@ -2324,6 +2325,12 @@ libtrace_meta_t *pcapng_get_all_meta(libtrace_packet_t *packet)
     if (ptr == NULL) {
         return NULL;
     }
+
+    if (ptr < packet->buffer ||
+            (size_t)(ptr - packet->buffer) + sizeof(struct pcapng_optheader) >
+            remaining) {
+        return NULL;
+    }
     /* update remaining to account for header and any payload */
     remaining -= (ptr - packet->buffer);
 
@@ -2343,6 +2350,18 @@ libtrace_meta_t *pcapng_get_all_meta(libtrace_packet_t *packet)
     while (optcode != PCAPNG_OPTION_END &&
            remaining > sizeof(struct pcapng_optheader)) {
 
+        padded = ((uint32_t)len + 3) & ~3u;
+        if (padded > remaining - sizeof(struct pcapng_optheader)) {
+            break;
+        }
+
+        dtype = pcapng_get_datatype(blocktype, optcode);
+
+        if ((dtype == TRACE_META_UINT32 && len != sizeof(uint32_t)) ||
+                (dtype == TRACE_META_UINT64 && len != sizeof(uint64_t))) {
+            dtype = TRACE_META_UNKNOWN;
+        }
+
         result->num += 1;
         if (result->num == 1) {
             result->items = malloc(sizeof(libtrace_meta_item_t));
@@ -2353,11 +2372,10 @@ libtrace_meta_t *pcapng_get_all_meta(libtrace_packet_t *packet)
         result->items[result->num - 1].section = blocktype;
         result->items[result->num - 1].option = optcode;
         result->items[result->num - 1].len = len;
-        result->items[result->num - 1].datatype =
-            pcapng_get_datatype(blocktype, optcode);
+        result->items[result->num - 1].datatype = dtype;
 
         /* If the datatype is a string allow for a null terminator */
-        if (result->items[result->num - 1].datatype == TRACE_META_STRING) {
+        if (dtype == TRACE_META_STRING) {
             result->items[result->num - 1].data = calloc(1, len + 1);
             ((char *)result->items[result->num - 1].data)[len] = '\0';
             /* and copy the utf8 string */
@@ -2367,14 +2385,13 @@ libtrace_meta_t *pcapng_get_all_meta(libtrace_packet_t *packet)
             result->items[result->num - 1].data = calloc(1, len);
             /* depending on the datatype we need to ensure the data is
              * in host byte ordering */
-            if (result->items[result->num - 1].datatype == TRACE_META_UINT32) {
+            if (dtype == TRACE_META_UINT32) {
                 uint32_t t =
                     *(uint32_t *)(ptr + sizeof(struct pcapng_optheader));
                 t = ntohl(t);
                 memcpy(result->items[result->num - 1].data, &t,
                        sizeof(uint32_t));
-            } else if (result->items[result->num - 1].datatype ==
-                       TRACE_META_UINT64) {
+            } else if (dtype == TRACE_META_UINT64) {
                 uint64_t t =
                     *(uint64_t *)(ptr + sizeof(struct pcapng_optheader));
                 t = bswap_be_to_host64(t);
@@ -2387,13 +2404,13 @@ libtrace_meta_t *pcapng_get_all_meta(libtrace_packet_t *packet)
         }
 
         /* work out any padding */
-        if ((len % 4) != 0) {
-            tmp = len + (4 - (len % 4)) + sizeof(struct pcapng_optheader);
-        } else {
-            tmp = len + sizeof(struct pcapng_optheader);
-        }
+        tmp = padded + sizeof(struct pcapng_optheader);
         ptr += tmp;
         remaining -= tmp;
+
+        if (remaining < sizeof(struct pcapng_optheader)) {
+            break;
+        }
 
         /* get the next option */
         opthdr = (struct pcapng_optheader *)ptr;
