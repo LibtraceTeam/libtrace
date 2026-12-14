@@ -1,5 +1,5 @@
 Name:           libtrace4
-Version:        4.0.34
+Version:        4.0.35
 Release:        1%{?rhel_release}
 Summary:        C Library for capturing and analysing network packets
 
@@ -128,6 +128,9 @@ find $RPM_BUILD_ROOT -name '*.la' -exec rm -f {} ';'
 
 
 %changelog
+* Mon Dec 14 2026 Shane Alcock <shane@alcock.co.nz> - 4.0.35-1
+- Updated for 4.0.35 release
+
 * Fri Jul 24 2026 Shane Alcock <shane@alcock.co.nz> - 4.0.34-1
 - Updated for 4.0.34 release
 

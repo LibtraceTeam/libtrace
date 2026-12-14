@@ -1,3 +1,19 @@
+libtrace4 (4.0.35-1) unstable; urgency=medium
+
+  * Fix incorrect size calculations in trace_get_next_sctp_chunk().
+  * Fix memory leak when a ring: input was used in combination with
+    a software hasher.
+  * Fix inverted XDP copy/zero-copy flags.
+  * Add warning when starting a parallel XDP input with the NIC firmware
+    LLDP agent active (which would otherwise prevent half of the
+    packet processing threads from seeing any traffic).
+  * Fixed out-of-bounds errors and potential infinite loop in the
+    libpacketdump SCTP parser.
+  * Fixed out-of-bounds errors in meta field parsers for both the pcapng
+    and erf capture formats.
+
+ -- Shane Alcock <shane@alcock.co.nz>  Fri, 24 Jul 2026 14:27:05 +1200
+
 libtrace4 (4.0.34-1) unstable; urgency=medium
 
   * Fix bug where trace_get_layer3() for a packet captured using ring:

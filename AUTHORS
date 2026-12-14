@@ -49,6 +49,9 @@ In no particular order, we would like to recognise:
  * Pim van Stam for contributing some improvements to the etsilive format
    module.
  * Daeho Ro for fixing an oversight in the BPF format code.
+ * Deus Rex research team for reporting some out of bound bugs in various
+   packet decoding modules.
+ * Jason Van der Schyff for fixing some bugs in the XDP format.
 
 Apologies to anyone that we've missed out or forgotten. If you're really
 offended, fire one of us an email and we'll make sure you are added to the
