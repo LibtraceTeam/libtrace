@@ -47,8 +47,8 @@
  * addresses.
  *
  * Supported protocols include:
- * 	IPv4
- * 	IPv6
+ *      IPv4
+ *      IPv6
  */
 
 /* Gets an IPv4 header */
@@ -126,7 +126,7 @@ DLLEXPORT void *trace_get_payload_from_ip(libtrace_ip_t *ipptr, uint8_t *prot,
          * don't want that counting as possible payload, e.g. for
          * payload length calculations */
         // if (*remaining > ntohs(ipptr->ip_len))
-        //	*remaining = ntohs(ipptr->ip_len);
+        //      *remaining = ntohs(ipptr->ip_len);
 
         *remaining -= (ipptr->ip_hl * 4);
     }
@@ -168,8 +168,22 @@ void *trace_get_payload_from_ip6(libtrace_ip6_t *ipptr, uint8_t *prot,
         case TRACE_IPPROTO_ROUTING:
         case TRACE_IPPROTO_AH:
         case TRACE_IPPROTO_DSTOPTS: {
-            /* Length does not include the first 8 bytes */
-            len = ((libtrace_ip6_ext_t *)payload)->len * 8;
+            if (remaining && *remaining < sizeof(libtrace_ip6_ext_t)) {
+                /* Snap too short to even read the extension header
+                 * length field (which sits at payload[1]) */
+                *remaining = 0;
+                return NULL;
+            }
+
+            /* Length does not include the first 8 bytes. The
+             * Authentication Header is the odd one out: its length
+             * field is expressed in 4-byte units, minus 2 (RFC 4302,
+             * section 2) */
+            if (nxt == TRACE_IPPROTO_AH) {
+                len = ((libtrace_ip6_ext_t *)payload)->len * 4;
+            } else {
+                len = ((libtrace_ip6_ext_t *)payload)->len * 8;
+            }
             len += 8;
 
             if (remaining) {
@@ -296,11 +310,11 @@ DLLEXPORT void *trace_get_layer3(const libtrace_packet_t *packet,
 }
 
 /* Parse an ip or tcp option
- * @param[in,out] ptr	the pointer to the current option
- * @param[in,out] len	the length of the remaining buffer
- * @param[out] type	the type of the option
- * @param[out] optlen 	the length of the option
- * @param[out] data	the data of the option
+ * @param[in,out] ptr   the pointer to the current option
+ * @param[in,out] len   the length of the remaining buffer
+ * @param[out] type     the type of the option
+ * @param[out] optlen   the length of the option
+ * @param[out] data     the data of the option
  *
  * @returns bool true if there is another option (and the fields are filled in)
  *               or false if this was the last option.
@@ -788,9 +802,21 @@ DLLEXPORT uint16_t trace_get_fragment_offset(const libtrace_packet_t *packet,
             case TRACE_IPPROTO_ROUTING:
             case TRACE_IPPROTO_AH:
             case TRACE_IPPROTO_DSTOPTS: {
+                if (remaining < sizeof(libtrace_ip6_ext_t)) {
+                    /* Snap too short to even read the extension header
+                     * length field (which sits at payload[1]) */
+                    return 0;
+                }
 
-                /* Length does not include the first 8 bytes */
-                len = ((libtrace_ip6_ext_t *)payload)->len * 8;
+                /* Length does not include the first 8 bytes. The
+                 * Authentication Header is the odd one out: its length
+                 * field is expressed in 4-byte units, minus 2 (RFC 4302,
+                 * section 2) */
+                if (nxt == TRACE_IPPROTO_AH) {
+                    len = ((libtrace_ip6_ext_t *)payload)->len * 4;
+                } else {
+                    len = ((libtrace_ip6_ext_t *)payload)->len * 8;
+                }
                 len += 8;
 
                 if (remaining < len) {
