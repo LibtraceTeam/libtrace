@@ -123,13 +123,29 @@ static char *sctp_type_to_str(uint8_t type)
 
 static void parse_options(char *offset, int vlen)
 {
+    uint16_t phlength;
     while (vlen > 0) {
         struct sctp_var_param_hdr *ph = (struct sctp_var_param_hdr *)(offset);
         char *data = (char *)(ph + 1);
 
+        if ((size_t)vlen < sizeof(struct sctp_var_param_hdr)) {
+            break;
+        }
+
+        phlength = ntohs(ph->length);
+        if (phlength == 0 || phlength < sizeof(struct sctp_var_param_hdr) ||
+                phlength > vlen) {
+            printf("Invalid length in SCTP option -- halting decode\n");
+            return;
+        }
+
         switch (ntohs(ph->type)) {
         case 5: {
             struct in_addr *ia = (struct in_addr *)data;
+            if (phlength < sizeof(*ph) + sizeof(*ia)) {
+                printf(" SCTP: Option IP address (truncated)\n");
+                break;
+            }
             printf(" SCTP: Option IP address %s\n", inet_ntoa(*ia));
         } break;
         case 6: {
@@ -146,15 +162,23 @@ static void parse_options(char *offset, int vlen)
             printf(" SCTP: Option Cookie preservative (TODO)\n");
         } break;
         case 11: {
-            printf(" SCTP: Option Host name %s\n", data);
+            printf(" SCTP: Option Host name %.*s\n",
+                    (int)(phlength - sizeof(*ph)), data);
         } break;
         case 12: {
             uint16_t *p = (uint16_t *)data;
-            int len = ntohs(ph->length) - sizeof(struct sctp_var_param_hdr);
+            int len = phlength - sizeof(struct sctp_var_param_hdr);
+
+            if (len > vlen) {
+                len = vlen;
+            }
+            // pad out to full 16 bits in case len is an odd number of
+            // bytes for some reason
+            len &= ~1;
 
             printf(" SCTP: Option Supported address types ");
 
-            while (len) {
+            while (len >= (int)sizeof(*p)) {
                 printf("%hu ", ntohs(*p));
                 p++;
                 len -= sizeof(*p);
@@ -164,11 +188,6 @@ static void parse_options(char *offset, int vlen)
         default:
             printf(" SCTP: Option Unknown type=%hu len=%hu\n", ntohs(ph->type),
                    ntohs(ph->length));
-        }
-
-        if (ntohs(ph->length) == 0) {
-            printf("Invalid length in SCTP option -- halting decode\n");
-            return;
         }
 
         vlen -= ntohs(ph->length);
@@ -245,6 +264,12 @@ DLLEXPORT void decode(int link_type UNUSED, const char *packet, unsigned len)
             /* INIT ACK */
             struct sctp_init_ack *ack = (struct sctp_init_ack *)(chunk + 1);
 
+            if (chunklen < sizeof(struct sctp_chunk_hdr) +
+                    sizeof(struct sctp_init_ack)) {
+                printf(" SCTP: [Truncated]\n\n");
+                break;
+            }
+
             printf(" SCTP: Tag %u Credit %u Outbound %hu Inbound %hu "
                    "TSN %u\n",
                    ntohl(ack->init_tag), ntohl(ack->rcv_wnd_credit),
@@ -252,8 +277,7 @@ DLLEXPORT void decode(int link_type UNUSED, const char *packet, unsigned len)
                    ntohl(ack->init_tsn));
 
             vlen = chunklen - (sizeof(struct sctp_init_ack) +
-                               sizeof(struct sctp_chunk_hdr) +
-                               sizeof(struct sctp_common_hdr));
+                               sizeof(struct sctp_chunk_hdr));
             parse_options((char *)(ack + 1), vlen);
 
         } break;
@@ -276,7 +300,7 @@ DLLEXPORT void decode(int link_type UNUSED, const char *packet, unsigned len)
                 uint32_t *p = (uint32_t *)(sack + 1);
                 p += ntohs(sack->num_gap_blocks) + i;
 
-                printf(" SCTP: Duplicatate TSN %u\n", ntohl(*p));
+                printf(" SCTP: Duplicate TSN %u\n", ntohl(*p));
             }
         } break;
         }
