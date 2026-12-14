@@ -101,6 +101,7 @@ jobs:
         if [ "${BUILDOS}" == "ubuntu-22.04" ]; then
             git fetch && git checkout v1.5.8
         fi
+        git submodule update --init
         make distclean || true
         FORCE_SUBDIR_LIBBPF=1 ./configure
 
