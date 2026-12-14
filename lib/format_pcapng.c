@@ -1154,7 +1154,7 @@ static int pcapng_read_section(libtrace_t *libtrace, libtrace_packet_t *packet,
      * we have to skip forward to the next useful header. */
     bodyptr = (char *)packet->buffer + sizeof(pcapng_sec_t);
 
-    if (to_read > LIBTRACE_PACKET_BUFSIZE) {
+    if (to_read > LIBTRACE_PACKET_BUFSIZE - sizeof(pcapng_sec_t)) {
         trace_set_err(libtrace, TRACE_ERR_BAD_PACKET,
                       "Excessively large section header contents of %u bytes, "
                       "likely a corrupt trace.",
